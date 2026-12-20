@@ -22,8 +22,8 @@ Run these commands once in your terminal:
 
 ```bash
 # 1. Download the project from GitHub
-git clone https://github.com/ramyashah117/AI-Identity-Document-Screening.git
-cd AI-Identity-Document-Screening
+git clone https://github.com/ramyashah117/Hackathon.git
+cd Hackathon
 
 # 2. Create a virtual environment and install Python packages
 python3 -m venv .venv
