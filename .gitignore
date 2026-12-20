@@ -1,0 +1,21 @@
+# Python & Virtual Environments
+.venv/
+venv/
+myenv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local Database & Runtime Artifacts
+veriguard_history.db
+*.db
+*.sqlite3
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Legacy/Scratch Archive Folder
+Hackathon-new/

@@ -1,0 +1,12 @@
+{
+    "module": "Person 3 Security Analysis",
+    "tampering_analysis": {
+        "suspicious_percentage": 2.79,
+        "suspicious_regions": 0,
+        "possible_tampering": false
+    },
+    "face_verification": {
+        "similarity_score": 0.742,
+        "face_match": true
+    }
+}
