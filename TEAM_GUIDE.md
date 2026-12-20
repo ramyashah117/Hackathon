@@ -1,7 +1,7 @@
-# VeriGuard AI — Team Git & GitHub Guide (Beginner Friendly!)
+# VeriGuard AI — Team Git & GitHub Guide (Windows & Beginner Friendly!)
 
 Welcome to the **VeriGuard AI** hackathon repo!  
-You do **not** need to be a Git expert to contribute. Just follow this short guide (and if you use an AI coding assistant like Antigravity, Cursor, or Copilot, it will also read `AGENTS.md` and follow these rules automatically).
+You do **not** need to be a Git expert to contribute. Just follow this short guide in **Windows PowerShell** (or **Command Prompt / VS Code Terminal**). If you use an AI coding assistant (Antigravity, Cursor, Copilot, etc.), it will also read `AGENTS.md` and follow these rules automatically.
 
 ---
 
@@ -16,26 +16,38 @@ You do **not** need to be a Git expert to contribute. Just follow this short gui
 
 ---
 
-## 2. First-Time Setup on Your Laptop
+## 2. First-Time Setup on Windows
 
-Run these commands once in your terminal:
+Make sure you have **Git for Windows** (`git-scm.com`) and **Python** (`python.org`) installed.  
+Then open **PowerShell** (or VS Code Terminal) and run these commands once:
 
-```bash
+```powershell
 # 1. Download the project from GitHub
 git clone https://github.com/ramyashah117/Hackathon.git
 cd Hackathon
 
 # 2. Create a virtual environment and install Python packages
-python3 -m venv .venv
-source .venv/bin/activate        # On Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# 3. (Linux/Ubuntu) Install Tesseract OCR for Module 1
-sudo apt update && sudo apt install -y tesseract-ocr
 ```
 
-To run the app locally:
-```bash
+> **If PowerShell says "running scripts is disabled":** run this once and then re-run `.\.venv\Scripts\Activate.ps1`:
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
+> ```
+> *(Or use Command Prompt `cmd` and run `.venv\Scripts\activate.bat` instead.)*
+
+### Installing Tesseract OCR (for Module 1 Auto-OCR on Windows)
+1. Install Tesseract using winget in PowerShell:
+   ```powershell
+   winget install UB-Mannheim.TesseractOCR
+   ```
+   *(Or download the installer from `github.com/UB-Mannheim/tesseract/wiki` and install it to the default path `C:\Program Files\Tesseract-OCR\tesseract.exe` — our code already checks that exact path on Windows!)*
+
+### Running the App Locally on Windows
+```powershell
+.\.venv\Scripts\Activate.ps1
 streamlit run app.py
 ```
 
@@ -45,23 +57,26 @@ streamlit run app.py
 
 Before writing any code, **always** get the latest `main` and create a new branch for your task:
 
-```bash
+```powershell
 git checkout main
 git pull origin main
 git checkout -b yourname/what-you-are-building
 ```
 
-*Example:* `git checkout -b priya/improve-stamp-check`
+*Example:*
+```powershell
+git checkout -b priya/improve-stamp-check
+```
 
 ---
 
-## 4. Saving & Sending Your Work (4 Commands)
+## 4. Saving & Sending Your Work (4 Steps)
 
 When your code works and you're ready to share it:
 
-```bash
+```powershell
 # 1. Run quick checks
-python3 test_validation.py
+python test_validation.py
 
 # 2. Stage and commit your changes
 git add .
@@ -72,7 +87,7 @@ git push -u origin yourname/what-you-are-building
 ```
 
 4. **Open a Pull Request:**  
-   Go to the repository on GitHub in your browser. You will see a green **"Compare & pull request"** button at the top—click it, write a 1-line summary, and click **"Create pull request"**.  
+   Go to https://github.com/ramyashah117/Hackathon in your browser. You will see a green **"Compare & pull request"** button at the top—click it, write a 1-line summary, and click **"Create pull request"**.  
    **Stop there!** Let the Integration Lead review and merge it into `main`.
 
 ---
