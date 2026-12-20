@@ -18,6 +18,12 @@ You do **not** need to be a Git expert to contribute. Just follow this short gui
 
 ## 2. First-Time Setup on Windows
 
+### Option A: Let Your AI Assistant Do the Setup for You (Easiest!)
+If you haven't cloned the repo yet, open an empty folder (like your Desktop) in your AI coding assistant and paste this prompt:
+
+> *"Clone `https://github.com/ramyashah117/Hackathon.git`, open the `Hackathon` folder, create a Python `.venv`, install `requirements.txt`, and read `AGENTS.md` before doing anything else."*
+
+### Option B: Manual Setup in PowerShell
 Make sure you have **Git for Windows** (`git-scm.com`) and **Python** (`python.org`) installed.  
 Then open **PowerShell** (or VS Code Terminal) and run these commands once:
 
