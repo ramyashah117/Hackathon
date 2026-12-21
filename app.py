@@ -421,6 +421,7 @@ for key, default in {
     "page": "dashboard",
     "last_report": None,
     "selected_doc_type": "Passport",
+    "last_uploaded_file_id": None,
     "ocr_fields": {},
     "ocr_mrz_checks": {},
     "ocr_comparisons": [],
@@ -428,6 +429,17 @@ for key, default in {
 }.items():
     if key not in st.session_state:
         st.session_state[key] = default
+
+
+def reset_ocr_state():
+    """Clear previous OCR results and widget values for a fresh screening."""
+    st.session_state.ocr_fields = {}
+    st.session_state.ocr_mrz_checks = {}
+    st.session_state.ocr_comparisons = []
+    st.session_state.ocr_status_msg = ""
+    for k in list(st.session_state.keys()):
+        if k.startswith("field_"):
+            del st.session_state[k]
 
 st.sidebar.title("🛡️ VeriGuard AI")
 st.sidebar.caption("Border Checkpoint Document Screening")
@@ -484,6 +496,8 @@ def show_dashboard():
 
     b1, b2 = st.columns(2)
     if b1.button("🚀 Start New Screening", type="primary", use_container_width=True):
+        reset_ocr_state()
+        st.session_state.last_uploaded_file_id = None
         st.session_state.page = "upload"
         st.rerun()
     if b2.button("📜 View History & Watchlist", use_container_width=True):
@@ -514,6 +528,10 @@ def show_upload():
             key="doc_upload",
         )
         if doc_file:
+            file_sig = f"{doc_file.name}:{doc_file.size}"
+            if st.session_state.last_uploaded_file_id != file_sig:
+                reset_ocr_state()
+                st.session_state.last_uploaded_file_id = file_sig
             st.image(doc_file, caption=f"Uploaded {doc_type}", use_container_width=True)
             if st.button("🔎 Auto-Extract Fields with OCR", use_container_width=True):
                 with st.spinner("Running Module 1 OCR extraction..."):
@@ -522,10 +540,14 @@ def show_upload():
                     detected = ocr_out["document_type"]
                     if detected in DOC_TYPE_DISPLAY:
                         st.session_state.selected_doc_type = DOC_TYPE_DISPLAY[detected]
-                    st.session_state.ocr_fields = {
+                    extracted_map = {
                         k: (str(v) if v is not None else "")
                         for k, v in ocr_out.get("fields", {}).items()
                     }
+                    st.session_state.ocr_fields = extracted_map
+                    # Update Streamlit widget keys directly so fields populate on the first click
+                    for field_key, _ in FIELD_SPECS.get(detected, FIELD_SPECS.get(dtype_key, [])):
+                        st.session_state[f"field_{detected}_{field_key}"] = extracted_map.get(field_key, "")
                     mrz = ocr_out.get("mrz") or {}
                     st.session_state.ocr_mrz_checks = mrz.get("checks", {})
                     st.session_state.ocr_comparisons = ocr_out.get("comparisons", [])
@@ -794,6 +816,8 @@ def show_report():
     st.divider()
     b1, b2 = st.columns(2)
     if b1.button("⬅️ Screen Another Document", use_container_width=True):
+        reset_ocr_state()
+        st.session_state.last_uploaded_file_id = None
         st.session_state.page = "upload"
         st.rerun()
     if b2.button("📜 View History & Watchlist", use_container_width=True):
