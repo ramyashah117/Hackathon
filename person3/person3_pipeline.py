@@ -2,10 +2,14 @@
 import cv2
 import json
 import os
+import sys
 import numpy as np
 
-from PIL import Image
-from io import BytesIO
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from modules.tampering import run_ela_visuals
 
 
 # ---------------- CONFIGURATION ----------------
@@ -24,7 +28,6 @@ RECOGNITION_MODEL = os.path.join(
 )
 
 FACE_MATCH_THRESHOLD = 0.363
-TAMPERING_THRESHOLD = 1.0
 
 
 # ---------------- IMAGE READING ----------------
@@ -50,121 +53,7 @@ def read_image(image_bytes):
 # ---------------- TAMPERING DETECTION ----------------
 
 def check_tampering(document_bytes):
-
-    original = read_image(document_bytes)
-
-    original_pil = Image.open(
-        BytesIO(document_bytes)
-    ).convert("RGB")
-
-    compressed_buffer = BytesIO()
-
-    original_pil.save(
-        compressed_buffer,
-        format="JPEG",
-        quality=90
-    )
-
-    compressed = read_image(
-        compressed_buffer.getvalue()
-    )
-
-    compressed = cv2.resize(
-        compressed,
-        (original.shape[1], original.shape[0])
-    )
-
-    # Error Level Analysis
-    difference = cv2.absdiff(
-        original,
-        compressed
-    )
-
-    ela_image = cv2.convertScaleAbs(
-        difference,
-        alpha=15
-    )
-
-    gray = cv2.cvtColor(
-        ela_image,
-        cv2.COLOR_BGR2GRAY
-    )
-
-    _, threshold_image = cv2.threshold(
-        gray,
-        30,
-        255,
-        cv2.THRESH_BINARY
-    )
-
-    suspicious_pixels = cv2.countNonZero(
-        threshold_image
-    )
-
-    total_pixels = (
-        threshold_image.shape[0]
-        * threshold_image.shape[1]
-    )
-
-    suspicious_percentage = (
-        suspicious_pixels / total_pixels
-    ) * 100
-
-    # Detect suspicious regions
-    marked_document = original.copy()
-
-    contours, _ = cv2.findContours(
-        threshold_image,
-        cv2.RETR_EXTERNAL,
-        cv2.CHAIN_APPROX_SIMPLE
-    )
-
-    minimum_area = (
-        original.shape[0]
-        * original.shape[1]
-        * 0.001
-    )
-
-    suspicious_regions = 0
-
-    for contour in contours:
-
-        area = cv2.contourArea(contour)
-
-        if area > minimum_area:
-
-            x, y, width, height = cv2.boundingRect(
-                contour
-            )
-
-            cv2.rectangle(
-                marked_document,
-                (x, y),
-                (x + width, y + height),
-                (0, 0, 255),
-                2
-            )
-
-            suspicious_regions += 1
-
-    result = {
-        "suspicious_percentage": round(
-            float(suspicious_percentage), 2
-        ),
-
-        "suspicious_regions": suspicious_regions,
-
-        "possible_tampering": bool(
-            suspicious_percentage > TAMPERING_THRESHOLD
-            and suspicious_regions > 0
-        )
-    }
-
-    return result, {
-        "ela_image": ela_image,
-        "threshold_image": threshold_image,
-        "marked_document": marked_document
-    }
+    return run_ela_visuals(document_bytes)
 
 
 # ---------------- FACE DETECTION ----------------

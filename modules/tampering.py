@@ -55,9 +55,9 @@ def check_metadata_bytes(document_bytes):
             }
         if not exif or (not exif.get(271) and not exif.get(272) and not original):
             return {
-                "score": 0.3,
-                "status": "Notice",
-                "detail": "No camera EXIF metadata (screenshot, scan, or re-saved)",
+                "score": 0.0,
+                "status": "Inconclusive",
+                "detail": "No camera EXIF metadata; scans and screenshots commonly omit it",
             }
         return {
             "score": 0.0,
@@ -74,11 +74,15 @@ def check_metadata_bytes(document_bytes):
 
 def check_text_consistency(checks, comparisons):
     """MRZ checksums + MRZ-vs-printed comparisons. Each failure = one signal."""
-    signals = list((checks or {}).values()) + list(comparisons or [])
+    check_signals = list((checks or {}).values())
+    comparison_signals = list(comparisons or [])
+    signals = check_signals + comparison_signals
     if not signals:
         return None, "Not applicable (no MRZ)"
     failed = sum(1 for ok in signals if not ok)
     score = failed / len(signals)
+    if any(not agrees for agrees in comparison_signals):
+        return score, "Review required: printed/MRZ mismatch"
     if score >= 0.5:
         return score, "Suspicious"
     if score > 0:
@@ -147,11 +151,11 @@ def check_photo_bytes(document_bytes, image, doc_type):
         noise_score = 0.0
 
     score = float(np.clip(max(ela_score, noise_score), 0, 1))
-    return score, ("Normal" if score < 0.25 else "Suspicious")
+    return score, ("No strong anomaly" if score < 0.25 else "Heuristic anomaly")
 
 
 def check_stamp(image, doc_type):
-    """Basic presence check for purple/red stamp ink on stamped document types."""
+    """Detect possible red/purple stamp ink; this does not authenticate a stamp."""
     dtype = (doc_type or "passport").strip().lower().replace(" ", "_")
     if dtype not in STAMPED_TYPES:
         return None, "Not applicable"
@@ -164,14 +168,32 @@ def check_stamp(image, doc_type):
     mask = cv2.morphologyEx(purple | red, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if any(cv2.contourArea(c) > 0.002 * h * w for c in contours):
-        return 0.0, "Normal"
-    return 0.4, "No stamp detected"
+        return 0.0, "Presence detected; authenticity not verified"
+    return 0.0, "No stamp detected; requirement not verified"
 
 
 def run_ela_visuals(document_bytes):
-    """Full-document ELA heatmap and bounding boxes of suspicious regions."""
+    """Return JPEG ELA indicators; non-JPEG recompression is inconclusive."""
     original = _decode_image_bytes(document_bytes)
-    original_pil = Image.open(io.BytesIO(document_bytes)).convert("RGB")
+    with Image.open(io.BytesIO(document_bytes)) as source_image:
+        source_format = source_image.format or "unknown"
+        original_pil = source_image.convert("RGB")
+
+    if source_format != "JPEG":
+        empty = np.zeros_like(original)
+        empty_mask = np.zeros(original.shape[:2], dtype=np.uint8)
+        return {
+            "suspicious_percentage": 0.0,
+            "suspicious_regions": 0,
+            "possible_tampering": False,
+            "assessment": "inconclusive",
+            "source_format": source_format,
+            "detail": "ELA recompression is not reliable for non-JPEG source images",
+        }, {
+            "ela_image": empty,
+            "threshold_image": empty_mask,
+            "marked_document": original.copy(),
+        }
 
     compressed_buffer = io.BytesIO()
     original_pil.save(compressed_buffer, format="JPEG", quality=90)
@@ -181,7 +203,13 @@ def run_ela_visuals(document_bytes):
     difference = cv2.absdiff(original, compressed)
     ela_image = cv2.convertScaleAbs(difference, alpha=15)
     gray = cv2.cvtColor(ela_image, cv2.COLOR_BGR2GRAY)
-    _, threshold_image = cv2.threshold(gray, 30, 255, cv2.THRESH_BINARY)
+    residual = gray.astype(np.float32)
+    median = float(np.median(residual))
+    mad = float(np.median(np.abs(residual - median)))
+    threshold_level = max(30, int(np.ceil(median + 4.0 * max(mad, 1.0))))
+    _, threshold_image = cv2.threshold(
+        gray, threshold_level, 255, cv2.THRESH_BINARY
+    )
 
     suspicious_pixels = cv2.countNonZero(threshold_image)
     total_pixels = threshold_image.shape[0] * threshold_image.shape[1]
@@ -191,7 +219,7 @@ def run_ela_visuals(document_bytes):
     contours, _ = cv2.findContours(
         threshold_image, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
     )
-    minimum_area = original.shape[0] * original.shape[1] * 0.001
+    minimum_area = max(8, original.shape[0] * original.shape[1] * 0.00002)
     suspicious_regions = 0
 
     for contour in contours:
@@ -202,12 +230,23 @@ def run_ela_visuals(document_bytes):
             )
             suspicious_regions += 1
 
+    possible_tampering = (
+        suspicious_percentage > TAMPERING_THRESHOLD and suspicious_regions > 0
+    )
+    if possible_tampering:
+        assessment = "suspicious-indicator"
+    elif suspicious_regions:
+        assessment = "localized-indicator"
+    else:
+        assessment = "no-strong-anomaly"
+
     ela_stats = {
         "suspicious_percentage": round(float(suspicious_percentage), 2),
         "suspicious_regions": suspicious_regions,
-        "possible_tampering": bool(
-            suspicious_percentage > TAMPERING_THRESHOLD and suspicious_regions > 0
-        ),
+        "possible_tampering": bool(possible_tampering),
+        "assessment": assessment,
+        "source_format": source_format,
+        "detail": "ELA is a heuristic indicator, not proof of document tampering",
     }
     images = {
         "ela_image": ela_image,
@@ -248,4 +287,9 @@ def analyze_tampering(document_bytes, doc_type="passport", checks=None, comparis
         },
         "tampering_probability": round(float(probability), 3),
         "images": images,
+        "limitations": [
+            "Photo-region anomalies cannot establish portrait replacement without a trusted original or template.",
+            "Stamp color detection indicates presence only; stamp design and issuing authority are not authenticated.",
+            "ELA and metadata are forensic indicators, not proof of tampering.",
+        ],
     }
