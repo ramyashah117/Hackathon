@@ -370,6 +370,43 @@ def extract_printed(text, doc_type):
     return result
 
 
+def _comparison_value(field, value):
+    normalized = re.sub(r"[^A-Z0-9]", "", value.upper())
+    if field in ("date_of_birth", "expiry_date"):
+        return to_ddmmyyyy(value) or normalized
+    if field == "gender":
+        return {"MALE": "M", "FEMALE": "F"}.get(normalized, normalized)
+    return normalized
+
+
+def compare_printed_with_mrz(mrz_fields, printed, doc_type):
+    """Compare printed values only where the MRZ encodes the same field."""
+    if not mrz_fields:
+        return []
+
+    fields = [
+        "name",
+        NUMBER_FIELD[doc_type],
+        "date_of_birth",
+        "expiry_date",
+        "gender",
+    ]
+    printed_nationality = printed.get("nationality")
+    if printed_nationality and re.fullmatch(r"[A-Za-z]{3}", printed_nationality):
+        fields.append("nationality")
+
+    comparisons = []
+    for field in fields:
+        printed_value = printed.get(field)
+        mrz_value = mrz_fields.get(field)
+        if printed_value and mrz_value:
+            comparisons.append(
+                _comparison_value(field, printed_value)
+                == _comparison_value(field, mrz_value)
+            )
+    return comparisons
+
+
 def ordered_dates(text):
     """Every date in the text, in reading order (used for passports only)."""
     return [d for d in (to_ddmmyyyy(m.group(0)) for m in
@@ -435,12 +472,7 @@ def extract_document(path):
         else:
             fields[key], sources[key] = None, None
 
-    # MRZ-vs-printed agreement for the two dates (True = agree)
-    comparisons = []
-    if mrz_fields:
-        for key in ("date_of_birth", "expiry_date"):
-            if printed.get(key):
-                comparisons.append(mrz_fields.get(key) == printed[key])
+    comparisons = compare_printed_with_mrz(mrz_fields, printed, doc_type)
 
     return {
         "document_type": doc_type,
