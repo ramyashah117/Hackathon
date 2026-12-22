@@ -759,15 +759,15 @@ def show_report():
             st.write(f"**Validation Status:** `{val.get('status')}`")
             st.write(f"**Missing Fields:** `{val.get('missing_fields') or 'None'}`")
             st.write(f"**Errors:** `{val.get('errors') or 'None'}`")
-        tamp = report.get("tampering")
-        if tamp and tamp.get("metadata"):
-            meta = tamp["metadata"]
-            st.write(f"**Metadata Status:** `{meta.get('status')}` — {meta.get('detail')}")
 
     st.divider()
     st.subheader("3. Unified Tampering Detection")
     tamp = report.get("tampering")
     if tamp:
+        if tamp.get("metadata"):
+            meta = tamp["metadata"]
+            st.write(f"**Metadata Status:** `{meta.get('status')}` — {meta.get('detail')}")
+
         ela = tamp.get("ela", {})
         t1, t2, t3, t4 = st.columns(4)
         t1.metric("Tampering Probability", f"{round(tamp.get('tampering_probability', 0) * 100)}%")
