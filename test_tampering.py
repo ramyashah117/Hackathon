@@ -14,6 +14,8 @@ from modules.tampering import (
     check_metadata_bytes,
     check_stamp,
     check_text_consistency,
+    check_text_layout,
+    check_texture_consistency,
     run_ela_visuals,
 )
 from person3.tampering_detection import _fit_for_display
@@ -162,6 +164,62 @@ class TamperingTests(unittest.TestCase):
 
         self.assertEqual(score, 0.0)
         self.assertIn("authenticity not verified", label)
+
+    def test_texture_check_finds_a_connected_smooth_pasted_region(self):
+        rng = np.random.default_rng(42)
+        gray = rng.normal(128, 8, (512, 512)).clip(0, 255).astype(np.uint8)
+        smooth_patch = np.tile(np.linspace(80, 180, 192, dtype=np.uint8), (192, 1))
+        gray[160:352, 160:352] = smooth_patch
+        image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+        score, label, regions = check_texture_consistency(image)
+
+        self.assertGreater(score, 0)
+        self.assertIn("texture mismatch", label)
+        self.assertTrue(regions)
+
+    def test_analysis_reports_and_marks_texture_mismatch(self):
+        rng = np.random.default_rng(42)
+        gray = rng.normal(128, 8, (512, 512)).clip(0, 255).astype(np.uint8)
+        gray[160:352, 160:352] = np.tile(
+            np.linspace(80, 180, 192, dtype=np.uint8), (192, 1)
+        )
+        source = io.BytesIO()
+        Image.fromarray(gray).save(source, format="PNG")
+
+        result = analyze_tampering(source.getvalue(), doc_type="national_id")
+        marked = result["images"]["marked_document"]
+
+        self.assertGreater(
+            result["signals"]["Texture Consistency"]["score"],
+            0,
+        )
+        self.assertIn("Text Layout", result["signals"])
+        self.assertTrue(np.any(np.all(marked == (0, 165, 255), axis=2)))
+
+    def test_text_layout_flags_an_outlier_line_height(self):
+        data = {
+            "text": ["NAME", "DATE", "NUMBER", "ISSUE", "EXPIRY"],
+            "conf": ["90"] * 5,
+            "block_num": ["1"] * 5,
+            "par_num": ["1"] * 5,
+            "line_num": ["1", "2", "3", "4", "5"],
+            "left": ["20"] * 5,
+            "top": ["20", "60", "100", "140", "180"],
+            "width": ["100"] * 5,
+            "height": ["20", "20", "20", "20", "40"],
+        }
+        source = io.BytesIO()
+        Image.new("RGB", (240, 240), "white").save(source, format="PNG")
+        with patch(
+            "modules.ocr_extraction.pytesseract.image_to_data",
+            return_value=data,
+        ):
+            score, label, regions = check_text_layout(source.getvalue())
+
+        self.assertGreater(score, 0)
+        self.assertIn("line-height", label)
+        self.assertEqual(len(regions), 1)
 
     def test_printed_name_and_number_are_compared_with_mrz(self):
         mrz = {

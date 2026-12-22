@@ -14,7 +14,7 @@ An AI-powered identity and travel document screening platform built for border c
 3. **Upload Conversion (`modules/document_conversion.py`)**
    - Converts uploaded photos and documents to JPEG before OCR, tampering analysis, or face verification. Supports common raster formats, HEIC/HEIF, camera RAW formats, SVG, and single-page PDF.
 4. **Module 3: Unified Tampering Detection (`modules/tampering.py`)**
-   - Combines full-document **Error Level Analysis (ELA)** heatmaps and suspicious-region bounding boxes with multi-signal forensics: holder photo ELA/noise comparison, MRZ-vs-printed text consistency, EXIF/editing-software metadata inspection, and stamp ink detection.
+   - Combines full-document **Error Level Analysis (ELA)** heatmaps with photo-region and grid-based texture checks, OCR text-line height/layout analysis, MRZ-vs-printed text consistency, metadata inspection, and stamp ink detection. Texture and layout alerts are heuristic indicators for manual review.
 5. **Module 4: Face Verification (`modules/face_verification.py` & `person3/`)**
    - Detects the face on the document and compares it against a live/reference photo using **YuNet** face detection and **SFace** cosine similarity.
 6. **Frontend & Audit Trail (`app.py`)**
