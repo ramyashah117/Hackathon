@@ -16,6 +16,7 @@ from modules.tampering import (
     check_text_consistency,
     run_ela_visuals,
 )
+from person3.tampering_detection import _fit_for_display
 
 
 class TamperingTests(unittest.TestCase):
@@ -52,6 +53,21 @@ class TamperingTests(unittest.TestCase):
         jpeg_bytes = source.getvalue()
 
         self.assertEqual(convert_document_to_jpeg(jpeg_bytes, "document.jpg"), jpeg_bytes)
+
+    def test_large_photo_is_fully_analyzed_and_only_preview_is_scaled(self):
+        image = Image.new("RGB", (1200, 1800), "white")
+        ImageDraw.Draw(image).rectangle((900, 1500, 1190, 1790), fill="blue")
+        source = io.BytesIO()
+        image.save(source, format="PNG")
+
+        _, visuals = run_ela_visuals(source.getvalue(), "large.png")
+        full_size = visuals["marked_document"]
+        preview = _fit_for_display(full_size)
+
+        self.assertEqual(full_size.shape[:2], (1800, 1200))
+        self.assertGreater(int(full_size[1750, 1150][0]), 200)
+        self.assertLessEqual(preview.shape[1], 960)
+        self.assertLessEqual(preview.shape[0], 640)
 
     def test_svg_and_single_page_pdf_are_converted_to_jpeg(self):
         svg = (
