@@ -1,6 +1,6 @@
 # 🛡️ VeriGuard AI — Fake Identity & Document Screening System
 
-An AI-powered identity and travel document screening platform built for border checkpoints. It analyzes **Passports, Visas, National IDs, Driving Licenses, and Permits** across four integrated modules and produces a unified **0–100 Risk Score**, forensic visualizations, downloadable PDF/TXT reports, and a persistent SQLite audit trail & security watchlist.
+An AI-powered identity and travel document screening platform built for border checkpoints. It analyzes **Passports, Visas, National IDs, Driving Licenses, and Permits** across 4 integrated modules and produces a unified **0–100 Risk Score**, forensic visualizations, downloadable PDF/TXT reports, and a persistent SQLite audit trail & security watchlist.
 
 ---
 
