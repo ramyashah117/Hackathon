@@ -110,15 +110,30 @@ def init_db():
             )
             """
         )
-        existing = conn.execute("SELECT COUNT(*) FROM blacklist").fetchone()[0]
-        if existing == 0:
-            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            conn.executemany(
-                "INSERT INTO blacklist (doc_number, reason, added_at) VALUES (?, ?, ?)",
-                [
-                    ("BLK999999", "Reported stolen passport (demo)", now),
-                    ("FAKE12345", "Known forged travel document (demo)", now),
-                ],
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        seeded = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'blacklist_seeded'"
+        ).fetchone()
+        if not seeded:
+            existing = conn.execute("SELECT COUNT(*) FROM blacklist").fetchone()[0]
+            if existing == 0:
+                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.executemany(
+                    "INSERT INTO blacklist (doc_number, reason, added_at) VALUES (?, ?, ?)",
+                    [
+                        ("BLK999999", "Reported stolen passport (demo)", now),
+                        ("FAKE12345", "Known forged travel document (demo)", now),
+                    ],
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('blacklist_seeded', '1')"
             )
         conn.commit()
 
