@@ -1,11 +1,13 @@
 import io
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from modules.document_conversion import convert_document_to_jpeg
 from modules.ocr_extraction import compare_printed_with_mrz
 from modules.tampering import (
     analyze_tampering,
@@ -17,7 +19,7 @@ from modules.tampering import (
 
 
 class TamperingTests(unittest.TestCase):
-    def test_supplied_png_samples_are_inconclusive_for_ela(self):
+    def test_supplied_png_samples_are_normalized_before_ela(self):
         samples_dir = Path(__file__).parent / "samples"
         sample_paths = sorted(samples_dir.glob("*.png"))
         self.assertEqual(len(sample_paths), 4)
@@ -27,9 +29,92 @@ class TamperingTests(unittest.TestCase):
                 doc_type = "permit" if sample_path.stem == "work_permit" else sample_path.stem
                 result = analyze_tampering(sample_path.read_bytes(), doc_type=doc_type)
                 stats = result["ela"]
-                self.assertEqual(stats["assessment"], "inconclusive")
-                self.assertEqual(stats["suspicious_percentage"], 0.0)
-                self.assertFalse(stats["possible_tampering"])
+                self.assertEqual(stats["source_format"], "JPEG")
+                self.assertNotEqual(stats["assessment"], "inconclusive")
+
+    def test_raster_formats_are_converted_to_jpeg(self):
+        for image_format in ("PNG", "WEBP", "BMP", "TIFF"):
+            with self.subTest(image_format=image_format):
+                source = io.BytesIO()
+                Image.new("RGB", (48, 32), "white").save(source, format=image_format)
+
+                converted = convert_document_to_jpeg(
+                    source.getvalue(), filename=f"document.{image_format.lower()}"
+                )
+
+                with Image.open(io.BytesIO(converted)) as result:
+                    self.assertEqual(result.format, "JPEG")
+                    self.assertEqual(result.size, (48, 32))
+
+    def test_jpeg_upload_is_kept_as_jpeg(self):
+        source = io.BytesIO()
+        Image.new("RGB", (48, 32), "white").save(source, format="JPEG", quality=90)
+        jpeg_bytes = source.getvalue()
+
+        self.assertEqual(convert_document_to_jpeg(jpeg_bytes, "document.jpg"), jpeg_bytes)
+
+    def test_svg_and_single_page_pdf_are_converted_to_jpeg(self):
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60">'
+            b'<rect width="100" height="60" fill="white"/></svg>'
+        )
+        pdf_buffer = io.BytesIO()
+        from reportlab.pdfgen import canvas
+
+        pdf = canvas.Canvas(pdf_buffer, pagesize=(72, 72))
+        pdf.drawString(10, 36, "Document")
+        pdf.save()
+
+        for source, filename in ((svg, "document.svg"), (pdf_buffer.getvalue(), "document.pdf")):
+            with self.subTest(filename=filename):
+                converted = convert_document_to_jpeg(source, filename)
+                with Image.open(io.BytesIO(converted)) as result:
+                    self.assertEqual(result.format, "JPEG")
+                    self.assertGreater(result.width, 0)
+                    self.assertGreater(result.height, 0)
+
+    def test_heic_is_converted_to_jpeg(self):
+        import pillow_heif
+
+        heif = pillow_heif.from_pillow(Image.new("RGB", (32, 24), "white"))
+        source = io.BytesIO()
+        heif.save(source, format="HEIF")
+
+        converted = convert_document_to_jpeg(source.getvalue(), "document.heic")
+
+        with Image.open(io.BytesIO(converted)) as result:
+            self.assertEqual(result.format, "JPEG")
+            self.assertEqual(result.size, (32, 24))
+
+    def test_raw_photo_is_developed_and_converted_to_jpeg(self):
+        class RawImage:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def postprocess(self, **_):
+                return np.full((24, 32, 3), 255, dtype=np.uint8)
+
+        with patch("rawpy.imread", return_value=RawImage()):
+            converted = convert_document_to_jpeg(b"raw image", "camera.dng")
+
+        with Image.open(io.BytesIO(converted)) as result:
+            self.assertEqual(result.format, "JPEG")
+            self.assertEqual(result.size, (32, 24))
+
+    def test_multi_page_pdf_is_rejected_instead_of_silently_truncated(self):
+        from reportlab.pdfgen import canvas
+
+        pdf_buffer = io.BytesIO()
+        pdf = canvas.Canvas(pdf_buffer, pagesize=(72, 72))
+        pdf.showPage()
+        pdf.showPage()
+        pdf.save()
+
+        with self.assertRaisesRegex(ValueError, "single-page PDFs"):
+            convert_document_to_jpeg(pdf_buffer.getvalue(), "document.pdf")
 
     def test_missing_exif_is_not_tampering_evidence(self):
         buffer = io.BytesIO()

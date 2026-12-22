@@ -12,6 +12,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageChops
 
+from modules.document_conversion import convert_document_to_jpeg
+
 EDITING_SOFTWARE = [
     b"photoshop", b"gimp", b"canva", b"pixlr", b"lightroom", b"affinity",
     b"picsart", b"snapseed", b"illustrator", b"coreldraw", b"paint.net",
@@ -172,28 +174,12 @@ def check_stamp(image, doc_type):
     return 0.0, "No stamp detected; requirement not verified"
 
 
-def run_ela_visuals(document_bytes):
-    """Return JPEG ELA indicators; non-JPEG recompression is inconclusive."""
+def run_ela_visuals(document_bytes, filename=None):
+    """Normalize input to JPEG, then return ELA indicators and visualizations."""
+    document_bytes = convert_document_to_jpeg(document_bytes, filename)
     original = _decode_image_bytes(document_bytes)
     with Image.open(io.BytesIO(document_bytes)) as source_image:
-        source_format = source_image.format or "unknown"
         original_pil = source_image.convert("RGB")
-
-    if source_format != "JPEG":
-        empty = np.zeros_like(original)
-        empty_mask = np.zeros(original.shape[:2], dtype=np.uint8)
-        return {
-            "suspicious_percentage": 0.0,
-            "suspicious_regions": 0,
-            "possible_tampering": False,
-            "assessment": "inconclusive",
-            "source_format": source_format,
-            "detail": "ELA recompression is not reliable for non-JPEG source images",
-        }, {
-            "ela_image": empty,
-            "threshold_image": empty_mask,
-            "marked_document": original.copy(),
-        }
 
     compressed_buffer = io.BytesIO()
     original_pil.save(compressed_buffer, format="JPEG", quality=90)
@@ -245,7 +231,7 @@ def run_ela_visuals(document_bytes):
         "suspicious_regions": suspicious_regions,
         "possible_tampering": bool(possible_tampering),
         "assessment": assessment,
-        "source_format": source_format,
+        "source_format": "JPEG",
         "detail": "ELA is a heuristic indicator, not proof of document tampering",
     }
     images = {
@@ -256,11 +242,20 @@ def run_ela_visuals(document_bytes):
     return ela_stats, images
 
 
-def analyze_tampering(document_bytes, doc_type="passport", checks=None, comparisons=None):
+def analyze_tampering(
+    document_bytes,
+    doc_type="passport",
+    checks=None,
+    comparisons=None,
+    source_document_bytes=None,
+    filename=None,
+):
     """Run unified tampering detection and return metrics, breakdown, and visual images."""
+    source_bytes = source_document_bytes if source_document_bytes is not None else document_bytes
+    document_bytes = convert_document_to_jpeg(document_bytes, filename)
     image = _decode_image_bytes(document_bytes)
     ela_stats, images = run_ela_visuals(document_bytes)
-    meta = check_metadata_bytes(document_bytes)
+    meta = check_metadata_bytes(source_bytes)
 
     signals = {
         "Photo Region": check_photo_bytes(document_bytes, image, doc_type),

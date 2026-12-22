@@ -128,7 +128,9 @@ from modules.tampering import run_ela_visuals
 
 def detect_tampering(image_path):
     with open(image_path, "rb") as image_file:
-        result, images = run_ela_visuals(image_file.read())
+        result, images = run_ela_visuals(
+            image_file.read(), filename=os.path.basename(image_path)
+        )
 
     print(f"Suspicious area: {result['suspicious_percentage']:.2f}%")
     print(f"Suspicious regions found: {result['suspicious_regions']}")
