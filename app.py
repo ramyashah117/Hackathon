@@ -688,9 +688,23 @@ def show_upload():
             edited_fields[field_key] = val.strip() or None
 
     st.write("")
-    if st.button("🔍 Run Full Screening Pipeline", type="primary"):
-        if not doc_file:
-            st.error("Please upload an identity document image.")
+    missing_inputs = []
+    if not doc_file:
+        missing_inputs.append("identity document")
+    if not face_file:
+        missing_inputs.append("reference/live face photo")
+    if missing_inputs:
+        st.warning(f"Please upload/capture both an identity document and a face photo to continue (missing: {', '.join(missing_inputs)}).")
+
+    can_run = bool(
+        doc_file
+        and face_file
+        and st.session_state.normalized_document_bytes is not None
+        and st.session_state.normalized_face_bytes is not None
+    )
+    if st.button("🔍 Run Full Screening Pipeline", type="primary", disabled=not can_run):
+        if not doc_file or not face_file:
+            st.error("Please provide both an identity document and a reference/live face photo.")
             return
 
         doc_bytes = st.session_state.normalized_document_bytes
@@ -698,7 +712,10 @@ def show_upload():
             st.error("Screening cannot start until the uploaded document can be converted to JPG.")
             return
         original_doc_bytes = st.session_state.original_document_bytes
-        face_bytes = st.session_state.normalized_face_bytes if face_file else None
+        face_bytes = st.session_state.normalized_face_bytes
+        if face_bytes is None:
+            st.error("Screening cannot start until the face photo can be converted to JPG.")
+            return
         blacklist_nums = [row["doc_number"] for row in get_blacklist()]
 
         validation_report = None
