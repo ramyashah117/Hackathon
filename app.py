@@ -117,15 +117,30 @@ def init_db():
             )
             """
         )
-        existing = conn.execute("SELECT COUNT(*) FROM blacklist").fetchone()[0]
-        if existing == 0:
-            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            conn.executemany(
-                "INSERT INTO blacklist (doc_number, reason, added_at) VALUES (?, ?, ?)",
-                [
-                    ("BLK999999", "Reported stolen passport (demo)", now),
-                    ("FAKE12345", "Known forged travel document (demo)", now),
-                ],
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        seeded = conn.execute(
+            "SELECT value FROM app_meta WHERE key = 'blacklist_seeded'"
+        ).fetchone()
+        if not seeded:
+            existing = conn.execute("SELECT COUNT(*) FROM blacklist").fetchone()[0]
+            if existing == 0:
+                now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                conn.executemany(
+                    "INSERT INTO blacklist (doc_number, reason, added_at) VALUES (?, ?, ?)",
+                    [
+                        ("BLK999999", "Reported stolen passport (demo)", now),
+                        ("FAKE12345", "Known forged travel document (demo)", now),
+                    ],
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('blacklist_seeded', '1')"
             )
         conn.commit()
 
@@ -843,15 +858,15 @@ def show_report():
             st.write(f"**Validation Status:** `{val.get('status')}`")
             st.write(f"**Missing Fields:** `{val.get('missing_fields') or 'None'}`")
             st.write(f"**Errors:** `{val.get('errors') or 'None'}`")
-        tamp = report.get("tampering")
-        if tamp and tamp.get("metadata"):
-            meta = tamp["metadata"]
-            st.write(f"**Metadata Status:** `{meta.get('status')}` — {meta.get('detail')}")
 
     st.divider()
     st.subheader("3. Unified Tampering Detection")
     tamp = report.get("tampering")
     if tamp:
+        if tamp.get("metadata"):
+            meta = tamp["metadata"]
+            st.write(f"**Metadata Status:** `{meta.get('status')}` — {meta.get('detail')}")
+
         ela = tamp.get("ela", {})
         t1, t2, t3, t4 = st.columns(4)
         t1.metric("Tampering Probability", f"{round(tamp.get('tampering_probability', 0) * 100)}%")
