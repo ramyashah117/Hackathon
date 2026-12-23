@@ -711,11 +711,11 @@ def show_upload():
                 st.write("✓ Running Module 3: Forensic tampering & metadata analysis...")
                 try:
                     tampering_res = analyze_tampering(
-                        doc_bytes,
+                        original_doc_bytes,
                         doc_type=dtype_key,
                         checks=st.session_state.ocr_mrz_checks or None,
                         comparisons=st.session_state.ocr_comparisons or None,
-                        source_document_bytes=original_doc_bytes,
+                        filename=doc_file.name,
                     )
                 except Exception as exc:
                     module_errors.append(f"Tampering analysis error: {exc}")

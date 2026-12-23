@@ -2,7 +2,7 @@
 MODULE 3: UNIFIED TAMPERING DETECTION
 Combines:
 1. Full-document Error Level Analysis (ELA) heatmap & suspicious region bounding boxes (Person 3).
-2. Multi-signal forensic checks: Photo Region ELA + Noise, Text/MRZ Consistency,
+2. Forensic checks: Photo Region ELA + Noise, Text/MRZ Consistency,
    Image Metadata/EXIF inspection, and Stamp Presence (Hackathon-new).
 """
 import io
@@ -10,7 +10,7 @@ import os
 
 import cv2
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 
 from modules.document_conversion import convert_document_to_jpeg
 
@@ -29,6 +29,19 @@ def _decode_image_bytes(document_bytes):
     if image is None:
         raise ValueError("Could not decode document image bytes.")
     return image
+
+
+def _decode_analysis_image(document_bytes, filename=None):
+    """Decode pixels from the uploaded format where possible, without JPEG recompression."""
+    try:
+        with Image.open(io.BytesIO(document_bytes)) as source_image:
+            source_image.load()
+            image = ImageOps.exif_transpose(source_image).convert("RGB")
+        image_array = np.asarray(image)
+        return cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR), document_bytes
+    except (OSError, ValueError):
+        normalized_bytes = convert_document_to_jpeg(document_bytes, filename)
+        return _decode_image_bytes(normalized_bytes), normalized_bytes
 
 
 def check_metadata_bytes(document_bytes):
@@ -122,7 +135,8 @@ def check_photo_bytes(document_bytes, image, doc_type):
     if source == "layout guess" and dtype != "passport":
         return None, "Photo not located"
 
-    pil = Image.open(io.BytesIO(document_bytes)).convert("RGB")
+    with Image.open(io.BytesIO(document_bytes)) as source_image:
+        pil = ImageOps.exif_transpose(source_image).convert("RGB")
     buf = io.BytesIO()
     pil.save(buf, "JPEG", quality=90)
     buf.seek(0)
@@ -154,158 +168,6 @@ def check_photo_bytes(document_bytes, image, doc_type):
 
     score = float(np.clip(max(ela_score, noise_score), 0, 1))
     return score, ("No strong anomaly" if score < 0.25 else "Heuristic anomaly")
-
-
-def check_texture_consistency(image, grid_size=64):
-    """Find connected image regions with unusually different local sharpness/noise."""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    height, width = gray.shape
-    laplacian = cv2.Laplacian(gray, cv2.CV_32F)
-    blocks = []
-
-    for y in range(0, height, grid_size):
-        for x in range(0, width, grid_size):
-            patch = laplacian[y:min(y + grid_size, height), x:min(x + grid_size, width)]
-            if min(patch.shape) < 32:
-                continue
-            blocks.append((y // grid_size, x // grid_size, x, y, patch.shape[1], patch.shape[0], float(np.var(patch))))
-
-    if len(blocks) < 4:
-        return None, "Image too small for regional texture comparison", []
-
-    variances = np.array([block[6] for block in blocks], dtype=np.float32)
-    log_variances = np.log1p(variances)
-    median = float(np.median(log_variances))
-    mad = float(np.median(np.abs(log_variances - median)))
-    threshold = max(2.5 * 1.4826 * mad, float(np.log(1.5)))
-    median_variance = float(np.median(variances))
-    grid = np.zeros(
-        (int(np.ceil(height / grid_size)), int(np.ceil(width / grid_size))),
-        dtype=np.uint8,
-    )
-
-    for block, log_variance, variance in zip(blocks, log_variances, variances):
-        row, column = block[:2]
-        if abs(float(log_variance) - median) > threshold and (
-            float(variance) > 5.0 or median_variance > 5.0
-        ):
-            grid[row, column] = 1
-
-    component_count, _, stats, _ = cv2.connectedComponentsWithStats(
-        grid, connectivity=8
-    )
-    regions = []
-    suspicious_blocks = 0
-    for component in range(1, component_count):
-        block_count = int(stats[component, cv2.CC_STAT_AREA])
-        if block_count < 2:
-            continue
-        x = int(stats[component, cv2.CC_STAT_LEFT] * grid_size)
-        y = int(stats[component, cv2.CC_STAT_TOP] * grid_size)
-        right = min(
-            width,
-            int((stats[component, cv2.CC_STAT_LEFT] + stats[component, cv2.CC_STAT_WIDTH]) * grid_size),
-        )
-        bottom = min(
-            height,
-            int((stats[component, cv2.CC_STAT_TOP] + stats[component, cv2.CC_STAT_HEIGHT]) * grid_size),
-        )
-        regions.append((x, y, right - x, bottom - y))
-        suspicious_blocks += block_count
-
-    score = float(np.clip(suspicious_blocks / max(1, len(blocks) * 0.08), 0, 1))
-    if regions:
-        label = f"{len(regions)} regional texture mismatch(es); manual review recommended"
-    else:
-        label = "No strong regional texture mismatch"
-    return score, label, regions
-
-
-def check_text_layout(document_bytes, min_confidence=40):
-    """Flag OCR text lines whose height differs markedly from their text block."""
-    try:
-        from modules.ocr_extraction import pytesseract
-    except ImportError:
-        return None, "Text layout check unavailable: pytesseract is not installed", []
-
-    try:
-        with Image.open(io.BytesIO(document_bytes)) as source_image:
-            image = source_image.convert("RGB")
-        data = pytesseract.image_to_data(
-            image,
-            output_type=pytesseract.Output.DICT,
-            config="--psm 6",
-        )
-    except pytesseract.TesseractNotFoundError:
-        return None, "Text layout check unavailable: Tesseract is not installed", []
-    except pytesseract.TesseractError as exc:
-        return None, f"Text layout check unavailable: {exc}", []
-    except (OSError, ValueError) as exc:
-        return None, f"Text layout check unavailable: {exc}", []
-
-    lines_by_block = {}
-    for index, text in enumerate(data["text"]):
-        try:
-            confidence = float(data["conf"][index])
-        except (TypeError, ValueError):
-            continue
-        if confidence < min_confidence or not text.strip():
-            continue
-
-        block_id = int(data["block_num"][index])
-        line_id = (block_id, int(data["par_num"][index]), int(data["line_num"][index]))
-        left = int(data["left"][index])
-        top = int(data["top"][index])
-        right = left + int(data["width"][index])
-        bottom = top + int(data["height"][index])
-        line = lines_by_block.setdefault(
-            line_id,
-            {"left": left, "top": top, "right": right, "bottom": bottom},
-        )
-        line["left"] = min(line["left"], left)
-        line["top"] = min(line["top"], top)
-        line["right"] = max(line["right"], right)
-        line["bottom"] = max(line["bottom"], bottom)
-
-    blocks = {}
-    for (block_id, _, _), line in lines_by_block.items():
-        blocks.setdefault(block_id, []).append(line)
-
-    analysis_groups = [lines for lines in blocks.values() if len(lines) >= 4]
-    if not analysis_groups:
-        all_lines = list(lines_by_block.values())
-        if len(all_lines) >= 4:
-            analysis_groups = [all_lines]
-
-    analyzed_lines = 0
-    anomalies = []
-    for lines in analysis_groups:
-        heights = np.array(
-            [line["bottom"] - line["top"] for line in lines], dtype=np.float32
-        )
-        median_height = float(np.median(heights))
-        if median_height <= 0:
-            continue
-        analyzed_lines += len(lines)
-        for line, line_height in zip(lines, heights):
-            if abs(float(line_height) - median_height) / median_height > 0.45:
-                anomalies.append(
-                    (
-                        line["left"],
-                        line["top"],
-                        line["right"] - line["left"],
-                        line["bottom"] - line["top"],
-                    )
-                )
-
-    if not analyzed_lines:
-        return None, "Not enough OCR text lines for layout comparison", []
-    score = float(np.clip(len(anomalies) / max(1, analyzed_lines * 0.2), 0, 1))
-    if anomalies:
-        label = f"{len(anomalies)} unusual text line-height(s); manual review recommended"
-    else:
-        label = "No strong text line-height anomalies"
-    return score, label, anomalies
 
 
 def check_stamp(image, doc_type):
@@ -404,34 +266,22 @@ def analyze_tampering(
 ):
     """Run unified tampering detection and return metrics, breakdown, and visual images."""
     source_bytes = source_document_bytes if source_document_bytes is not None else document_bytes
-    document_bytes = convert_document_to_jpeg(document_bytes, filename)
-    image = _decode_image_bytes(document_bytes)
-    ela_stats, images = run_ela_visuals(document_bytes)
     meta = check_metadata_bytes(source_bytes)
-    texture_score, texture_label, texture_regions = check_texture_consistency(image)
-    text_layout_score, text_layout_label, text_layout_regions = check_text_layout(
-        document_bytes
-    )
-
-    marked_document = images["marked_document"]
-    for x, y, width, height in texture_regions:
-        cv2.rectangle(marked_document, (x, y), (x + width, y + height), (0, 165, 255), 2)
-    for x, y, width, height in text_layout_regions:
-        cv2.rectangle(marked_document, (x, y), (x + width, y + height), (255, 0, 255), 2)
+    image, analysis_bytes = _decode_analysis_image(source_bytes, filename)
+    photo_signal = check_photo_bytes(analysis_bytes, image, doc_type)
+    stamp_signal = check_stamp(image, doc_type)
 
     signals = {
-        "Photo Region": check_photo_bytes(document_bytes, image, doc_type),
-        "Texture Consistency": (texture_score, texture_label),
+        "Photo Region": photo_signal,
         "Text Consistency": check_text_consistency(checks, comparisons),
-        "Text Layout": (text_layout_score, text_layout_label),
         "Image Metadata": (meta["score"], meta["status"]),
-        "Stamp": check_stamp(image, doc_type),
+        "Stamp": stamp_signal,
     }
+    ela_stats, images = run_ela_visuals(analysis_bytes, filename)
+
     weights = {
         "Photo Region": 0.20,
-        "Texture Consistency": 0.20,
         "Text Consistency": 0.25,
-        "Text Layout": 0.15,
         "Image Metadata": 0.10,
         "Stamp": 0.10,
     }
@@ -450,7 +300,6 @@ def analyze_tampering(
         "images": images,
         "limitations": [
             "Photo-region anomalies cannot establish portrait replacement without a trusted original or template.",
-            "Regional texture and text-layout anomalies are heuristics; natural font, scan, and compression differences can also trigger them.",
             "Stamp color detection indicates presence only; stamp design and issuing authority are not authenticated.",
             "ELA and metadata are forensic indicators, not proof of tampering.",
         ],
