@@ -11,11 +11,13 @@ An AI-powered identity and travel document screening platform built for border c
    - Auto-detects document type and extracts structured fields with MRZ check-digit verification.
 2. **Module 2: Document & Watchlist Validation (`modules/validation.py`)**
    - Validates required fields, `DD/MM/YYYY` date formats, issue/expiry chronology, document number formats, nationality/gender codes, MRZ checksums, and checks against a SQLite **Security Watchlist / Blacklist**.
-3. **Module 3: Unified Tampering Detection (`modules/tampering.py`)**
-   - Combines full-document **Error Level Analysis (ELA)** heatmaps and suspicious-region bounding boxes with multi-signal forensics: holder photo ELA/noise comparison, MRZ-vs-printed text consistency, EXIF/editing-software metadata inspection, and stamp ink detection.
-4. **Module 4: Face Verification (`modules/face_verification.py` & `person3/`)**
+3. **Upload Conversion (`modules/document_conversion.py`)**
+   - Converts uploaded photos and documents to JPEG before OCR, tampering analysis, or face verification. Supports common raster formats, HEIC/HEIF, camera RAW formats, SVG, and single-page PDF.
+4. **Module 3: Unified Tampering Detection (`modules/tampering.py`)**
+   - Combines full-document **Error Level Analysis (ELA)** heatmaps with photo-region and grid-based texture checks, OCR text-line height/layout analysis, MRZ-vs-printed text consistency, metadata inspection, and stamp ink detection. Texture and layout alerts are heuristic indicators for manual review.
+5. **Module 4: Face Verification (`modules/face_verification.py` & `person3/`)**
    - Detects the face on the document and compares it against a live/reference photo using **YuNet** face detection and **SFace** cosine similarity.
-5. **Frontend & Audit Trail (`app.py`)**
+6. **Frontend & Audit Trail (`app.py`)**
    - 4-page Streamlit dashboard: **Dashboard**, **Upload & Screen** (with webcam support), **Screening Report** (with PDF/TXT export), and **History & Watchlist** (`veriguard_history.db`).
 
 ---
@@ -25,17 +27,23 @@ An AI-powered identity and travel document screening platform built for border c
 ```text
 ├── app.py                     # Streamlit frontend, risk engine & SQLite DB
 ├── modules/
+│   ├── document_conversion.py # Normalize uploaded documents/photos to JPEG
 │   ├── ocr_extraction.py      # Module 1: OCR & MRZ extraction
 │   ├── validation.py          # Module 2: Rules & watchlist validation
 │   ├── tampering.py           # Module 3: ELA, metadata, stamp & photo forensics
 │   └── face_verification.py   # Module 4: YuNet + SFace wrapper
-├── person3/                   # YuNet & SFace ONNX models and face/ELA pipeline
+├── person3/                   # Face models, face pipeline, and standalone ELA utility
 ├── samples/                   # Sample test documents
 ├── test_validation.py         # Validation unit tests
+├── test_tampering.py          # Tampering and upload conversion tests
 ├── requirements.txt           # Python dependencies
 ├── AGENTS.md                  # AI coding rules (branching & PR workflow)
 └── TEAM_GUIDE.md              # Beginner-friendly Git/GitHub guide for teammates
 ```
+
+The document uploader accepts JPEG, PNG, WebP, HEIC/HEIF, BMP, TIFF, common RAW
+formats, SVG, and single-page PDF. Multi-page PDFs are rejected with an
+explanation rather than silently analyzing only one page.
 
 ---
 

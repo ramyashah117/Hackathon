@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -11,6 +12,12 @@ import streamlit as st
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
+
+from modules.document_conversion import (
+    SUPPORTED_DOCUMENT_EXTENSIONS,
+    SUPPORTED_IMAGE_EXTENSIONS,
+    convert_document_to_jpeg,
+)
 
 DB_PATH = os.path.join(ROOT_DIR, "veriguard_history.db")
 
@@ -272,7 +279,7 @@ def run_ocr_on_bytes(doc_bytes):
         return None, f"OCR module unavailable: {OCR_ERR}"
     tmp_path = None
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
             tmp.write(doc_bytes)
             tmp_path = tmp.name
         res = extract_document(tmp_path)
@@ -437,6 +444,13 @@ for key, default in {
     "last_report": None,
     "selected_doc_type": "Passport",
     "last_uploaded_file_id": None,
+    "normalized_document_id": None,
+    "normalized_document_bytes": None,
+    "original_document_bytes": None,
+    "document_conversion_error": None,
+    "normalized_face_id": None,
+    "normalized_face_bytes": None,
+    "face_conversion_error": None,
     "ocr_fields": {},
     "ocr_mrz_checks": {},
     "ocr_comparisons": [],
@@ -538,44 +552,77 @@ def show_upload():
     with col1:
         st.subheader(f"1. Upload {doc_type}")
         doc_file = st.file_uploader(
-            f"Upload {doc_type} image",
-            type=["jpg", "jpeg", "png"],
+            f"Upload {doc_type} image or PDF",
+            type=SUPPORTED_DOCUMENT_EXTENSIONS,
             key="doc_upload",
         )
         if doc_file:
-            file_sig = f"{doc_file.name}:{doc_file.size}"
+            original_doc_bytes = doc_file.getvalue()
+            file_sig = hashlib.sha256(
+                doc_file.name.encode("utf-8") + b"\0" + original_doc_bytes
+            ).hexdigest()
             if st.session_state.last_uploaded_file_id != file_sig:
                 reset_ocr_state()
                 st.session_state.last_uploaded_file_id = file_sig
-            st.image(doc_file, caption=f"Uploaded {doc_type}", use_container_width=True)
-            if st.button("🔎 Auto-Extract Fields with OCR", use_container_width=True):
-                with st.spinner("Running Module 1 OCR extraction..."):
-                    ocr_out, err = run_ocr_on_bytes(doc_file.getvalue())
-                if ocr_out and ocr_out.get("document_type") != "unknown":
-                    detected = ocr_out["document_type"]
-                    if detected in DOC_TYPE_DISPLAY:
-                        st.session_state.selected_doc_type = DOC_TYPE_DISPLAY[detected]
-                    extracted_map = {
-                        k: (str(v) if v is not None else "")
-                        for k, v in ocr_out.get("fields", {}).items()
-                    }
-                    st.session_state.ocr_fields = extracted_map
-                    # Update Streamlit widget keys directly so fields populate on the first click
-                    for field_key, _ in FIELD_SPECS.get(detected, FIELD_SPECS.get(dtype_key, [])):
-                        st.session_state[f"field_{detected}_{field_key}"] = extracted_map.get(field_key, "")
-                    mrz = ocr_out.get("mrz") or {}
-                    st.session_state.ocr_mrz_checks = mrz.get("checks", {})
-                    st.session_state.ocr_comparisons = ocr_out.get("comparisons", [])
-                    st.session_state.ocr_status_msg = (
-                        f"Detected **{DOC_TYPE_DISPLAY.get(detected, detected)}**. Review extracted fields below."
+                st.session_state.normalized_document_id = file_sig
+                st.session_state.original_document_bytes = original_doc_bytes
+                try:
+                    st.session_state.normalized_document_bytes = convert_document_to_jpeg(
+                        original_doc_bytes, doc_file.name
                     )
-                    st.rerun()
-                elif err:
-                    st.session_state.ocr_status_msg = err
-                    st.warning(err)
+                    st.session_state.document_conversion_error = None
+                except Exception as exc:
+                    st.session_state.normalized_document_bytes = None
+                    st.session_state.document_conversion_error = str(exc)
+
+            doc_bytes = (
+                st.session_state.normalized_document_bytes
+                if st.session_state.normalized_document_id == file_sig
+                else None
+            )
+            if doc_bytes is not None:
+                st.image(
+                    doc_bytes,
+                    caption=f"Uploaded {doc_type} (converted to JPG)",
+                    use_container_width=True,
+                )
+            else:
+                st.error(
+                    "This upload could not be converted to JPG: "
+                    f"{st.session_state.document_conversion_error or 'unknown conversion error'}"
+                )
+
+            if st.button("🔎 Auto-Extract Fields with OCR", use_container_width=True):
+                if doc_bytes is None:
+                    st.warning("OCR cannot run until the uploaded file can be converted to JPG.")
                 else:
-                    st.session_state.ocr_status_msg = "Could not auto-detect document type. Enter fields manually."
-                    st.warning(st.session_state.ocr_status_msg)
+                    with st.spinner("Running Module 1 OCR extraction..."):
+                        ocr_out, err = run_ocr_on_bytes(doc_bytes)
+                    if ocr_out and ocr_out.get("document_type") != "unknown":
+                        detected = ocr_out["document_type"]
+                        if detected in DOC_TYPE_DISPLAY:
+                            st.session_state.selected_doc_type = DOC_TYPE_DISPLAY[detected]
+                        extracted_map = {
+                            k: (str(v) if v is not None else "")
+                            for k, v in ocr_out.get("fields", {}).items()
+                        }
+                        st.session_state.ocr_fields = extracted_map
+                        # Update Streamlit widget keys directly so fields populate on the first click
+                        for field_key, _ in FIELD_SPECS.get(detected, FIELD_SPECS.get(dtype_key, [])):
+                            st.session_state[f"field_{detected}_{field_key}"] = extracted_map.get(field_key, "")
+                        mrz = ocr_out.get("mrz") or {}
+                        st.session_state.ocr_mrz_checks = mrz.get("checks", {})
+                        st.session_state.ocr_comparisons = ocr_out.get("comparisons", [])
+                        st.session_state.ocr_status_msg = (
+                            f"Detected **{DOC_TYPE_DISPLAY.get(detected, detected)}**. Review extracted fields below."
+                        )
+                        st.rerun()
+                    elif err:
+                        st.session_state.ocr_status_msg = err
+                        st.warning(err)
+                    else:
+                        st.session_state.ocr_status_msg = "Could not auto-detect document type. Enter fields manually."
+                        st.warning(st.session_state.ocr_status_msg)
 
     with col2:
         st.subheader("2. Reference / Live Face Photo")
@@ -587,14 +634,40 @@ def show_upload():
         if face_mode == "Upload Image":
             face_file = st.file_uploader(
                 "Upload reference face photo",
-                type=["jpg", "jpeg", "png"],
+                type=SUPPORTED_IMAGE_EXTENSIONS,
                 key="face_upload",
             )
         else:
             face_file = st.camera_input("Take a live photo")
 
         if face_file:
-            st.image(face_file, caption="Reference / Live Face", use_container_width=True)
+            face_upload_bytes = face_file.getvalue()
+            face_name = getattr(face_file, "name", "camera-photo.jpg")
+            face_sig = hashlib.sha256(
+                face_name.encode("utf-8") + b"\0" + face_upload_bytes
+            ).hexdigest()
+            if st.session_state.normalized_face_id != face_sig:
+                st.session_state.normalized_face_id = face_sig
+                try:
+                    st.session_state.normalized_face_bytes = convert_document_to_jpeg(
+                        face_upload_bytes, face_name
+                    )
+                    st.session_state.face_conversion_error = None
+                except Exception as exc:
+                    st.session_state.normalized_face_bytes = None
+                    st.session_state.face_conversion_error = str(exc)
+
+            if st.session_state.normalized_face_bytes is not None:
+                st.image(
+                    st.session_state.normalized_face_bytes,
+                    caption="Reference / Live Face (converted to JPG)",
+                    use_container_width=True,
+                )
+            else:
+                st.error(
+                    "The reference photo could not be converted to JPG: "
+                    f"{st.session_state.face_conversion_error or 'unknown conversion error'}"
+                )
 
     st.divider()
     st.subheader("3. Document Information")
@@ -620,8 +693,12 @@ def show_upload():
             st.error("Please upload an identity document image.")
             return
 
-        doc_bytes = doc_file.getvalue()
-        face_bytes = face_file.getvalue() if face_file else None
+        doc_bytes = st.session_state.normalized_document_bytes
+        if doc_bytes is None:
+            st.error("Screening cannot start until the uploaded document can be converted to JPG.")
+            return
+        original_doc_bytes = st.session_state.original_document_bytes
+        face_bytes = st.session_state.normalized_face_bytes if face_file else None
         blacklist_nums = [row["doc_number"] for row in get_blacklist()]
 
         validation_report = None
@@ -653,6 +730,7 @@ def show_upload():
                         doc_type=dtype_key,
                         checks=st.session_state.ocr_mrz_checks or None,
                         comparisons=st.session_state.ocr_comparisons or None,
+                        source_document_bytes=original_doc_bytes,
                     )
                 except Exception as exc:
                     module_errors.append(f"Tampering analysis error: {exc}")
@@ -666,7 +744,13 @@ def show_upload():
                 except Exception as exc:
                     module_errors.append(f"Face verification notice: {exc}")
             elif not face_bytes:
-                module_errors.append("Face verification skipped (no reference face provided).")
+                if face_file:
+                    module_errors.append(
+                        "Face verification skipped: reference photo conversion failed "
+                        f"({st.session_state.face_conversion_error or 'unknown conversion error'})."
+                    )
+                else:
+                    module_errors.append("Face verification skipped (no reference face provided).")
             else:
                 module_errors.append(f"Face verification unavailable: {FACE_ERR}")
 

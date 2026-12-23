@@ -126,10 +126,26 @@ if PROJECT_ROOT not in sys.path:
 from modules.tampering import run_ela_visuals
 
 
+def _fit_for_display(image, max_width=960, max_height=640):
+    height, width = image.shape[:2]
+    scale = min(max_width / width, max_height / height, 1.0)
+    if scale == 1.0:
+        return image
+    return cv2.resize(
+        image,
+        (max(1, round(width * scale)), max(1, round(height * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
 def detect_tampering(image_path):
     with open(image_path, "rb") as image_file:
-        result, images = run_ela_visuals(image_file.read())
+        result, images = run_ela_visuals(
+            image_file.read(), filename=os.path.basename(image_path)
+        )
 
+    height, width = images["marked_document"].shape[:2]
+    print(f"Full image analyzed: {width} x {height} pixels")
     print(f"Suspicious area: {result['suspicious_percentage']:.2f}%")
     print(f"Suspicious regions found: {result['suspicious_regions']}")
     if result["assessment"] == "inconclusive":
@@ -144,10 +160,9 @@ def detect_tampering(image_path):
     cv2.imwrite("suspicious_regions.jpg", images["threshold_image"])
     cv2.imwrite("marked_document.jpg", images["marked_document"])
 
-    # Show output images
-    cv2.imshow("ELA Result", images["ela_image"])
-    cv2.imshow("Suspicious Regions", images["threshold_image"])
-    cv2.imshow("Marked Document", images["marked_document"])
+    cv2.imshow("ELA Result", _fit_for_display(images["ela_image"]))
+    cv2.imshow("Suspicious Regions", _fit_for_display(images["threshold_image"]))
+    cv2.imshow("Marked Document", _fit_for_display(images["marked_document"]))
 
     print("Press any key inside an image window to close.")
 

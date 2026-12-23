@@ -4,3 +4,8 @@ pytesseract
 pillow
 numpy
 fpdf2
+pillow-heif
+rawpy
+PyMuPDF>=1.23,<2.0
+svglib
+reportlab
