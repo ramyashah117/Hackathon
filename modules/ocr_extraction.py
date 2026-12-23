@@ -371,6 +371,8 @@ def extract_printed(text, doc_type):
 
 
 def _comparison_value(field, value):
+    if field == "name":
+        return sorted(re.findall(r"[A-Z0-9]+", value.upper()))
     normalized = re.sub(r"[^A-Z0-9]", "", value.upper())
     if field in ("date_of_birth", "expiry_date"):
         return to_ddmmyyyy(value) or normalized
