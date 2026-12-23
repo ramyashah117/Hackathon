@@ -97,8 +97,9 @@ def check_text_consistency(checks, comparisons):
     failed = sum(1 for ok in signals if not ok)
     score = failed / len(signals)
     mrz_all_ok = bool(check_signals) and all(check_signals)
-    if any(not agrees for agrees in comparison_signals):
-        if mrz_all_ok and score < 0.25:
+    failed_comparisons = sum(1 for agrees in comparison_signals if not agrees)
+    if failed_comparisons > 0:
+        if mrz_all_ok and (failed_comparisons == 1 or score < 0.35):
             return score, "Minor OCR/text variance"
         return score, "Review required: printed/MRZ mismatch"
     if score >= 0.5:
